@@ -9,22 +9,26 @@ jobs:
   deploy-supabase:
     name: 1. Push Supabase Migrations
     runs-on: ubuntu-latest
-    if: ${{ secrets.SUPABASE_PROJECT_REF != '' }}
+    env:
+      HAS_SUPABASE: ${{ secrets.SUPABASE_PROJECT_REF != '' }}
     steps:
       - uses: actions/checkout@v4
+        if: env.HAS_SUPABASE == 'true'
 
       - uses: supabase/setup-cli@v3
+        if: env.HAS_SUPABASE == 'true'
         with:
           version: latest
 
       - name: Link and Push Migrations
+        if: env.HAS_SUPABASE == 'true'
         env:
           SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
           SUPABASE_DB_PASSWORD: ${{ secrets.SUPABASE_DB_PASSWORD }}
           SUPABASE_PROJECT_REF: ${{ secrets.SUPABASE_PROJECT_REF }}
         run: |
           supabase link --project-ref "$SUPABASE_PROJECT_REF"
-          supabase db push --include-all
+          supabase db push --remote --include-all --yes
 
   deploy-worker:
     name: 2. Deploy Cloudflare Worker (AI Proxy)
@@ -37,8 +41,6 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: "20"
-          cache: "npm"
-          cache-dependency-path: worker/package.json
 
       - name: Install Worker Dependencies
         working-directory: worker
@@ -50,12 +52,13 @@ jobs:
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CUSTOM_WORKER_URL: ${{ secrets.CUSTOM_WORKER_URL }}
         run: |
-          OUTPUT=$(npx wrangler deploy 2>&1)
+          OUTPUT=$(npx --yes wrangler deploy 2>&1)
           echo "$OUTPUT"
           URL=$(echo "$OUTPUT" | grep -Eo 'https://[a-zA-Z0-9._-]+\.workers\.dev' | head -n 1)
-          if [ -n "${{ secrets.CUSTOM_WORKER_URL }}" ]; then
-            URL="${{ secrets.CUSTOM_WORKER_URL }}"
+          if [ -n "$CUSTOM_WORKER_URL" ]; then
+            URL="$CUSTOM_WORKER_URL"
           fi
           if [ -z "$URL" ]; then
             echo "Failed to detect deployed Worker URL" >&2
@@ -73,8 +76,6 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: "20"
-          cache: "npm"
-          cache-dependency-path: web/package.json
 
       - name: Install Web Dependencies
         working-directory: web
@@ -94,5 +95,5 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
         run: |
-          npx wrangler pages project create pagetopanel --production-branch=main || true
-          npx wrangler pages deploy dist --project-name=pagetopanel --branch=main
+          npx --yes wrangler@4 pages project create pagetopanel --production-branch=main || true
+          npx --yes wrangler@4 pages deploy dist --project-name=pagetopanel --branch=main

@@ -54,9 +54,17 @@ jobs:
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           CUSTOM_WORKER_URL: ${{ secrets.CUSTOM_WORKER_URL }}
         run: |
-          OUTPUT=$(npx --yes wrangler deploy 2>&1)
-          echo "$OUTPUT"
-          URL=$(echo "$OUTPUT" | grep -Eo 'https://[a-zA-Z0-9._-]+\.workers\.dev' | head -n 1)
+          set +e
+          npx --yes wrangler deploy 2>&1 | tee deploy.log
+          STATUS=${PIPESTATUS[0]}
+          set -e
+
+          if [ "$STATUS" -ne 0 ]; then
+            echo "wrangler deploy failed with exit code $STATUS" >&2
+            exit "$STATUS"
+          fi
+
+          URL=$(grep -Eo 'https://[a-zA-Z0-9._-]+\.workers\.dev' deploy.log | head -n 1 || true)
           if [ -n "$CUSTOM_WORKER_URL" ]; then
             URL="$CUSTOM_WORKER_URL"
           fi

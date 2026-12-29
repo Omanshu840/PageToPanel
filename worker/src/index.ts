@@ -9,7 +9,7 @@ const CORS_HEADERS: Record<string, string> = {
   "Access-Control-Expose-Headers": "X-Neurons-Used, X-Model-Used",
 };
 
-const TEXT_MODEL = "@cf/meta/llama-3.1-8b-instruct-fp8";
+const TEXT_MODEL = "@cf/meta/llama-4-scout-17b-16e-instruct";
 
 // FLUX.2 models support explicit portrait dimensions (768x1024) via multipart/form-data
 const IMAGE_MODES: Record<
@@ -197,15 +197,38 @@ async function handleScript(req: Request, env: Env): Promise<Response> {
     ],
     max_tokens: 900,
     temperature: body.strictRetry ? 0.15 : 0.45,
-  })) as { response?: string; choices?: Array<{ message?: { content?: string } }> };
+    response_format: { type: "json_object" },
+  })) as {
+    response?: string | Record<string, unknown>;
+    choices?: Array<{ message?: { content?: string } }>;
+    usage?: { prompt_tokens?: number; completion_tokens?: number };
+  };
 
-  const textOutput =
-    typeof aiResult === "string"
-      ? aiResult
-      : aiResult?.response ?? aiResult?.choices?.[0]?.message?.content ?? "";
+  let parsed: Record<string, unknown>;
+  if (
+    aiResult &&
+    typeof aiResult === "object" &&
+    aiResult.response &&
+    typeof aiResult.response === "object"
+  ) {
+    parsed = aiResult.response;
+  } else {
+    const textOutput =
+      typeof aiResult === "string"
+        ? aiResult
+        : typeof aiResult?.response === "string"
+        ? aiResult.response
+        : aiResult?.choices?.[0]?.message?.content ?? "";
+    parsed = extractJsonObject(textOutput);
+  }
 
-  const parsed = extractJsonObject(textOutput);
-  const estNeurons = Math.max(12, Math.round((rawText.length / 4 + 700) * 0.015));
+  // Approximate Neurons using Llama 4 Scout pricing ($0.27/M input, $0.85/M output; $0.011 per 1K Neurons)
+  const inTokens = aiResult?.usage?.prompt_tokens ?? Math.ceil((rawText.length + 700) / 4);
+  const outTokens = aiResult?.usage?.completion_tokens ?? 450;
+  const estNeurons = Math.max(
+    15,
+    Math.round(((inTokens * 0.27 + outTokens * 0.85) / 1_000_000) / 0.000011)
+  );
 
   return jsonResponse(parsed, 200, {
     "X-Neurons-Used": String(estNeurons),

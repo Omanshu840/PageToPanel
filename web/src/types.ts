@@ -46,6 +46,7 @@ export interface PageRecord {
   bookId: string;
   pageNumber: number;
   rawText: string;
+  blocks?: Block[];
   status: PageStatus;
   isBlank?: boolean;
   pagePrompt?: string;
@@ -93,3 +94,5 @@ export interface QuotaSnapshot {
   resetCountdown: string;
   cloudStatus: "disabled" | "connected" | "paused_fallback";
 }
+export type BlockType = "heading" | "dialogue" | "thought" | "scene" | "character" | "narration";
+export interface Block { type: BlockType; text: string; speaker?: string; }

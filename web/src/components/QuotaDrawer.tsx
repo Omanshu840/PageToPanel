@@ -12,7 +12,6 @@ import {
   signOutCloud,
   signUpWithEmail,
 } from "../lib/supabase";
-import { generationQueue } from "../lib/queue";
 
 const DAILY_NEURON_LIMIT = 10_000;
 const SUPABASE_STORAGE_LIMIT = 1024 * 1024 * 1024; // 1 GB
@@ -91,14 +90,7 @@ export const QuotaDrawer: React.FC<QuotaDrawerProps> = ({
     const cloud = user ? await fetchCloudQuotaStats() : null;
     const neuronsUsed = Math.max(settings.dailyNeuronEstimate, cloud?.todayNeurons || 0);
 
-    // 1 LLM prompt call (~20 neurons) + 1 single full-page image call
-    const imageNeurons =
-      activeBook?.qualityMode === "high"
-        ? 280
-        : activeBook?.qualityMode === "standard"
-        ? 135
-        : 75;
-    const avgPerPage = 20 + imageNeurons;
+    const avgPerPage = 40; // rough text-only estimate
     const remaining = Math.max(0, DAILY_NEURON_LIMIT - neuronsUsed);
 
     setSnapshot({
@@ -136,7 +128,6 @@ export const QuotaDrawer: React.FC<QuotaDrawerProps> = ({
     e.preventDefault();
     await saveByoCredentials(byoAccount, byoToken);
     setByoSaved(true);
-    generationQueue.resumeAfterQuotaReset();
     setTimeout(() => setByoSaved(false), 2500);
   };
 
@@ -174,7 +165,7 @@ export const QuotaDrawer: React.FC<QuotaDrawerProps> = ({
         ) : userEmail ? (
           <span className="hidden items-center gap-1 text-emerald-400 md:inline-flex">
             <Cloud className="h-3.5 w-3.5" />
-            {Math.round(storageRatio * 100)}%
+            Synced
           </span>
         ) : null}
       </button>
@@ -245,19 +236,6 @@ export const QuotaDrawer: React.FC<QuotaDrawerProps> = ({
 
               <div className="space-y-1">
                 <div className="flex justify-between text-xs">
-                  <span>Comic Page Storage (WebP)</span>
-                  <span>{formatMB(snapshot.supabaseStorageBytes)} / 1,024 MB</span>
-                </div>
-                <div className="h-2 w-full overflow-hidden rounded-full bg-slate-800">
-                  <div
-                    className={`h-full ${barColor(storageRatio)}`}
-                    style={{ width: `${Math.round(storageRatio * 100)}%` }}
-                  />
-                </div>
-              </div>
-
-              <div className="space-y-1">
-                <div className="flex justify-between text-xs">
                   <span className="flex items-center gap-1">
                     <Database className="h-3 w-3" /> Postgres Database
                   </span>
@@ -301,37 +279,11 @@ export const QuotaDrawer: React.FC<QuotaDrawerProps> = ({
                           Sign Out
                         </button>
                       </div>
-                      {books.length > 0 && (
-                        <div className="pt-1">
-                          <p className="mb-1.5 text-xs font-medium text-slate-400">
-                            Free Up Cloud Storage (keeps prompts & scripts)
-                          </p>
-                          <div className="space-y-1">
-                            {books.map((b) => (
-                              <div
-                                key={b.id}
-                                className="flex items-center justify-between rounded bg-slate-950 px-2.5 py-1.5 text-xs"
-                              >
-                                <span className="truncate pr-2">{b.title}</span>
-                                <button
-                                  onClick={async () => {
-                                    await pruneCloudImagesForBook(b);
-                                    void refreshStats();
-                                  }}
-                                  className="inline-flex shrink-0 items-center gap-1 text-rose-400 hover:text-rose-300"
-                                >
-                                  <Trash2 className="h-3.5 w-3.5" /> Prune
-                                </button>
-                              </div>
-                            ))}
-                          </div>
-                        </div>
-                      )}
                     </div>
                   ) : (
                     <div className="space-y-2">
                       <p className="text-xs text-slate-400">
-                        Sign in to persist comic pages across devices on Supabase free tier:
+                        Sign in to keep formatted pages across devices on Supabase free tier:
                       </p>
                       <input
                         type="email"
@@ -397,7 +349,7 @@ export const QuotaDrawer: React.FC<QuotaDrawerProps> = ({
                 type="submit"
                 className="w-full rounded-lg bg-amber-400 py-2 text-xs font-bold text-slate-950 hover:bg-amber-300"
               >
-                {byoSaved ? "Saved & Queue Resumed!" : "Save Personal Key"}
+                {byoSaved ? "Saved" : "Save Personal Key"}
               </button>
             </form>
           </div>

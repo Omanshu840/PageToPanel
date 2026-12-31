@@ -51,11 +51,21 @@ export async function parsePdfFile(
   for (let i = 1; i <= totalPages; i++) {
     const page = await pdf.getPage(i);
     const content = await page.getTextContent();
-    const text = content.items
-      .map((item) => ("str" in item ? item.str : ""))
-      .join(" ")
-      .replace(/\s+/g, " ")
-      .trim();
+    let text = "", lastY: number | null = null, lineGap = 0;
+    const left = Math.min(...content.items.map((it) => ("str" in it && it.str.trim() ? it.transform[4] : Infinity)));
+    for (const it of content.items) {
+      if (!("str" in it) || !it.str.trim()) continue;
+      const x = it.transform[4], y = it.transform[5], h = it.height || 10;
+      if (lastY !== null && Math.abs(lastY - y) > h * 0.5) {
+        const gap = Math.abs(lastY - y);
+        const newPara = (lineGap && gap > lineGap * 1.4) || x - left > h;
+        text = text.trimEnd() + (newPara ? "\n\n" : " ");
+        if (!lineGap || gap < lineGap) lineGap = gap;
+      } else if (text && !text.endsWith(" ")) text += " ";
+      text += it.str;
+      lastY = y;
+    }
+    text = text.replace(/[ \t]+/g, " ").trim();
     pagesText.push(text);
     onProgress?.(i, totalPages);
   }

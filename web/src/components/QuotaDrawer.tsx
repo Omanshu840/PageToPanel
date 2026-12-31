@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from "react";
+import { createPortal } from "react-dom";
 import { Cloud, CloudOff, Database, HardDrive, Key, RefreshCw, Trash2, X, Zap } from "lucide-react";
 import type { BookRecord, QuotaSnapshot } from "../types";
 import { getSettings, saveByoCredentials } from "../lib/db";
@@ -170,7 +171,7 @@ export const QuotaDrawer: React.FC<QuotaDrawerProps> = ({
         ) : null}
       </button>
 
-      {open && (
+      {open && createPortal(
         <div className="fixed inset-0 z-50 flex justify-end bg-black/70 backdrop-blur-sm">
           <div className="h-full w-full max-w-md overflow-y-auto border-l border-slate-800 bg-slate-950 p-5 text-slate-100 shadow-2xl">
             <div className="flex items-center justify-between border-b border-slate-800 pb-3">
@@ -353,7 +354,8 @@ export const QuotaDrawer: React.FC<QuotaDrawerProps> = ({
               </button>
             </form>
           </div>
-        </div>
+        </div>,
+        document.body
       )}
     </>
   );

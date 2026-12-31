@@ -6,8 +6,34 @@ on:
   workflow_dispatch:
 
 jobs:
+  changes:
+    name: Check what changed
+    runs-on: ubuntu-latest
+    outputs:
+      supabase: ${{ github.event_name == 'workflow_dispatch' || steps.filter.outputs.supabase == 'true' }}
+      worker: ${{ github.event_name == 'workflow_dispatch' || steps.filter.outputs.worker == 'true' }}
+      web: ${{ github.event_name == 'workflow_dispatch' || steps.filter.outputs.web == 'true' }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dorny/paths-filter@v3
+        id: filter
+        if: github.event_name == 'push'
+        with:
+          filters: |
+            supabase:
+              - 'supabase/**'
+              - '.github/workflows/deploy.yml'
+            worker:
+              - 'worker/**'
+              - '.github/workflows/deploy.yml'
+            web:
+              - 'web/**'
+              - '.github/workflows/deploy.yml'
+
   deploy-supabase:
     name: 1. Push Supabase Migrations
+    needs: changes
+    if: needs.changes.outputs.supabase == 'true'
     runs-on: ubuntu-latest
     env:
       HAS_SUPABASE: ${{ secrets.SUPABASE_PROJECT_REF != '' }}
@@ -32,6 +58,9 @@ jobs:
 
   deploy-worker:
     name: 2. Deploy Cloudflare Worker (AI Proxy)
+    needs: changes
+    # Without a WORKER_URL variable, a web build needs this job to discover the URL.
+    if: needs.changes.outputs.worker == 'true' || (needs.changes.outputs.web == 'true' && vars.WORKER_URL == '')
     runs-on: ubuntu-latest
     outputs:
       worker_url: ${{ steps.deploy.outputs.url }}
@@ -77,7 +106,10 @@ jobs:
   deploy-web:
     name: 3. Build & Deploy PWA to Cloudflare Pages
     runs-on: ubuntu-latest
-    needs: [deploy-worker]
+    needs: [changes, deploy-worker]
+    if: >-
+      !cancelled() && needs.changes.outputs.web == 'true' &&
+      (needs.deploy-worker.result == 'success' || needs.deploy-worker.result == 'skipped')
     steps:
       - uses: actions/checkout@v4
 
@@ -92,7 +124,7 @@ jobs:
       - name: Build Responsive PWA
         working-directory: web
         env:
-          VITE_WORKER_URL: ${{ needs.deploy-worker.outputs.worker_url }}
+          VITE_WORKER_URL: ${{ secrets.CUSTOM_WORKER_URL || needs.deploy-worker.outputs.worker_url || vars.WORKER_URL }}
           VITE_SUPABASE_URL: ${{ secrets.VITE_SUPABASE_URL }}
           VITE_SUPABASE_ANON_KEY: ${{ secrets.VITE_SUPABASE_ANON_KEY }}
         run: npm run build
